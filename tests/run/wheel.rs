@@ -70,3 +70,53 @@ fn pyo3_wheel_record_has_normalized_paths() {
 fn target_dir_in_python_package() {
     handle_result(other::test_target_dir_in_python_package())
 }
+
+#[test]
+fn wheel_build_lets_cargo_initialize_its_target_directory() -> anyhow::Result<()> {
+    use std::fs;
+    use std::process::Command;
+
+    let project = tempfile::tempdir()?;
+    fs::create_dir(project.path().join("src"))?;
+    fs::write(
+        project.path().join("Cargo.toml"),
+        "[package]\nname = \"cachetag_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )?;
+    fs::write(project.path().join("src/main.rs"), "fn main() {}\n")?;
+
+    for directory in ["new-target", "existing-target"] {
+        let target = project.path().join(directory);
+        let preexisting = directory == "existing-target";
+        if preexisting {
+            fs::create_dir(&target)?;
+            fs::write(target.join("keep.txt"), "existing file")?;
+        }
+
+        let output = Command::new(env!("CARGO_BIN_EXE_maturin"))
+            .args(["build", "--bindings", "bin", "--compatibility", "off"])
+            .env("CARGO_TARGET_DIR", &target)
+            .current_dir(project.path())
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(
+            fs::read_dir(target.join("wheels"))?
+                .filter_map(Result::ok)
+                .any(|entry| entry.path().extension().is_some_and(|ext| ext == "whl")),
+        );
+
+        if preexisting {
+            assert!(!target.join("CACHEDIR.TAG").exists());
+            assert_eq!(
+                fs::read_to_string(target.join("keep.txt"))?,
+                "existing file"
+            );
+        } else {
+            assert!(target.join("CACHEDIR.TAG").is_file());
+        }
+    }
+    Ok(())
+}
