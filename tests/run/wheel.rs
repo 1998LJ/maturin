@@ -73,7 +73,7 @@ fn target_dir_in_python_package() {
 
 #[test]
 fn wheel_build_lets_cargo_initialize_its_target_directory() -> anyhow::Result<()> {
-    use std::fs;
+    use fs_err as fs;
     use std::process::Command;
 
     let project = tempfile::tempdir()?;
